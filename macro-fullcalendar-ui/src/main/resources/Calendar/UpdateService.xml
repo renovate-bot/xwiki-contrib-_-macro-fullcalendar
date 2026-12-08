@@ -37,6 +37,16 @@
   <syntaxId>xwiki/2.0</syntaxId>
   <hidden>true</hidden>
   <content>{{velocity}}
+#if ($request.method != 'POST')
+  FAIL Bad Request
+  #set ($discard = $response.setStatus(400))
+  #stop
+#end
+#if (!$services.csrf.isTokenValid($request.form_token))
+  FAIL CSRF Token
+  #set ($discard = $response.setStatus(400))
+  #stop
+#end
 #set ($page = $request.page)
 ##
 #if ($request.durationfield)

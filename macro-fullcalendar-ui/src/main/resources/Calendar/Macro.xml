@@ -405,6 +405,10 @@ or
   'endfield': "$!xcontext.macro.params.endfield",
   'durationfield': "$!xcontext.macro.params.durationfield"
 })
+#if (!$xcontext.macro.params.updateurl)
+  ## Only send csrf to the built-in UpdateService URL.
+  #set ($discard = $updateURLQuery.put('form_token', $services.csrf.token))
+#end
 #set ($updateURL = "$updateurl#if($stringtool.contains($updateurl, '?'))&amp;#{else}?#{end}$escapetool.url($updateURLQuery)")
 #set($truncatedMessage = $services.localization.render('xwiki.calendar.notification.truncated', ['__maxEvents__']))
 {{html clean="false"}}
@@ -466,7 +470,7 @@ require(['fullcalendar-setup'], function() {
         "&amp;page=" + page + "&amp;isResize=" + (isResize ? "1" : "0") + "&amp;dayDelta=" + dayDelta +
         "&amp;minuteDelta=" + minuteDelta + ((allDay) ? "&amp;allDay=1" : "");
 
-      $.ajax({ url: url, dataType: 'text' }).fail(function(data) {
+      $.ajax({ url: url, dataType: 'text', type: 'POST' }).fail(function(data) {
         savingBox.hide();
         failedBox.show();
         revertFunc();
