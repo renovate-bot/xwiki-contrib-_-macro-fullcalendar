@@ -278,7 +278,35 @@ or
       <async_enabled/>
     </property>
     <property>
-      <code>{{velocity}}
+      <code>{{include reference="Calendar.JSONService"/}}
+
+{{velocity}}
+## Sets $calendarAuthorAllowedToScript to true when the content author and the author of the document holding the
+## calendar (the closest source metadata) both have script right on that document.
+#macro (isCalendarAuthorAllowedToScript)
+  #set ($calendarAuthorAllowedToScript = false)
+  #set ($calendarSource = $NULL)
+  #if (!$xcontext.macro.context.transformationContext.restricted)
+    #set ($calendarBlock = $xcontext.macro.context.currentMacroBlock)
+    #foreach ($i in [1..1000])
+      #if (!$calendarBlock || "$!calendarSource" != '')
+        #break
+      #end
+      #set ($calendarSource = $calendarBlock.metaData.getMetaData('source'))
+      #set ($calendarBlock = $calendarBlock.parent)
+    #end
+  #end
+  #if ("$!calendarSource" != '')
+    #set ($calendarSourceReference = $services.model.resolveDocument($calendarSource))
+    #set ($calendarSourceDocument = $xwiki.getDocument($calendarSourceReference))
+    #if ($services.security.authorization.hasAccess('script',
+          $calendarSourceDocument.translatedDocument.contentAuthorReference, $calendarSourceReference) &amp;&amp;
+        $services.security.authorization.hasAccess('script', $calendarSourceDocument.authorReference,
+          $calendarSourceReference))
+      #set ($calendarAuthorAllowedToScript = true)
+    #end
+  #end
+#end
 #set($discard = $xwiki.ssx.use("Calendar.FullCalendar"))
 ##
 #if($calcounter)
@@ -396,6 +424,50 @@ or
   #set ($discard = $jsonParameters.put('form_token', $services.csrf.token))
 #end
 #set($jsonURL = "$!json#if($stringtool.contains($json, '?'))&amp;#{else}?#{end}$escapetool.url($jsonParameters)")
+## A calendar whose json URL targets Calendar.JSONService with fromsql or wheresql parameters fetches its events from
+## the page displaying it, which runs the query built from the calendar parameters.
+#if ($xcontext.macro.params.json &amp;&amp; !$iCal &amp;&amp;
+    $stringtool.substringBefore($json, '?').endsWith('/Calendar/JSONService'))
+  ## The parameters of the json URL take precedence over the macro parameters, and the first value of a parameter is
+  ## used, like in the request sent to Calendar.JSONService.
+  #set ($eventsQuery = {})
+  #foreach ($queryParameter in $stringtool.substringAfter($json, '?').split('&amp;'))
+    #set ($parameterName = $escapetool.unurl($stringtool.substringBefore($queryParameter, '=')))
+    #if (!$eventsQuery.containsKey($parameterName))
+      #set ($discard = $eventsQuery.put($parameterName,
+        $escapetool.unurl($stringtool.substringAfter($queryParameter, '='))))
+    #end
+  #end
+  #foreach ($jsonParameter in $jsonParameters.entrySet())
+    #if (!$eventsQuery.containsKey($jsonParameter.key))
+      #set ($discard = $eventsQuery.put($jsonParameter.key, $jsonParameter.value))
+    #end
+  #end
+  #if ("$!eventsQuery.fromsql" != '' || "$!eventsQuery.wheresql" != '')
+    ## Identifies the calendar in the page.
+    #set ($eventsId = "$escapetool.url($eventsQuery).hashCode()")
+    #set ($jsonURL = $doc.getURL('get', $escapetool.url({
+      'xpage': 'plain',
+      'outputSyntax': 'plain',
+      'language': "$!xcontext.locale",
+      'calendarEvents': $eventsId,
+      'form_token': $services.csrf.token
+    })))
+    #if ("$!request.calendarEvents" == $eventsId &amp;&amp; $xcontext.action == 'get' &amp;&amp;
+        $services.csrf.isTokenValid($request.form_token) &amp;&amp; !$request.getAttribute('Calendar.eventsResponse'))
+      ## Several calendars of the page can have the same parameters, but only one can write the response.
+      #set ($discard = $request.setAttribute('Calendar.eventsResponse', true))
+      #isCalendarAuthorAllowedToScript()
+      #if ($calendarAuthorAllowedToScript)
+        #calendarEventsResponse($eventsQuery)
+      #else
+        #set ($discard = $response.setStatus(403))
+        #jsonResponse([])
+      #end
+      #stop
+    #end
+  #end
+#end
 ## The URL used to update the events.
 #set ($updateURLQuery = {
   'xpage': 'plain',

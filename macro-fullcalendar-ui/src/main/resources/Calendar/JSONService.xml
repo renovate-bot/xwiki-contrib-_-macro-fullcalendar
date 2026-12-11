@@ -37,7 +37,7 @@
   <syntaxId>xwiki/2.0</syntaxId>
   <hidden>true</hidden>
   <content>{{velocity output='false'}}
-#macro (getField $classField $useDisplay)
+#macro (getField $classField $useDisplay $eventsQuery)
   ## The message is the same for all the fields and events of a request, so compute it only once.
   #if (!$invalidFieldMessage)
     #set ($invalidFieldMessage = $escapetool.xml($services.localization.render('xwiki.calendar.jsonservice.invalid')))
@@ -61,13 +61,16 @@
       #end
       #set ($discard = $services.logging.getLogger('Calendar.JSONService').warn("Forbidden access attempt:
         User: ${userRef}
-        Class: ${request.classname}
+        Class: ${eventsQuery.classname}
         Field: ${classField}"))
     #end
   #end
 #end
 
-#if ($xcontext.action == 'get' &amp;&amp; $services.csrf.isTokenValid($request.form_token))
+## Writes the events matching the given query, as a JSON array, in the response. The query is a map with the classname,
+## startfield, endfield, durationfield, extraFields, fromsql and wheresql keys. The fromsql and wheresql values are
+## added to the HQL query. The displayed date range and the page of events are taken from the request.
+#macro (calendarEventsResponse $eventsQuery)
   ## The events are returned by pages, to avoid loading a huge number of documents in memory in a single request. When
   ## more events match, the URL of the next page is returned in the Link response header (RFC 8288), with rel="next".
   ## The body stays a JSON array of events, so that the service remains compatible with any JSON event feed client.
@@ -86,16 +89,17 @@
   #end
   #set ($jsonResult = [])
   #set ($started = false)
-  #set ($extraFields = $request.extraFields.split(','))
-  #set ($startField = "$!request.startfield")
-  #set ($endField = "$!request.endfield")
-  #set ($durationField = "$!request.durationfield")
+  #set ($extraFields = "$!eventsQuery.extraFields")
+  #set ($extraFields = $extraFields.split(','))
+  #set ($startField = "$!eventsQuery.startfield")
+  #set ($endField = "$!eventsQuery.endfield")
+  #set ($durationField = "$!eventsQuery.durationfield")
   ## Only the objects having a date value for the start field can be displayed, so filter them in the query instead of
   ## loading all the documents having an object of the requested class. This means that the start field has to be a
   ## date property of the requested class, stored as a standard property (so not using a custom mapping).
   #set ($fromClause = ', BaseObject as obj, DateProperty as startProp')
   #set ($whereClause = 'doc.fullName=obj.name and obj.className=:classname and startProp.id.id=obj.id and startProp.id.name=:startfield and startProp.value is not null')
-  #set ($bindings = {'classname': "$!request.classname", 'startfield': $startField})
+  #set ($bindings = {'classname': "$!eventsQuery.classname", 'startfield': $startField})
   ## Order by object id too, so that the order is stable between the pages for events having the same start date.
   #set ($orderBy = 'startProp.value, obj.id')
   ## FullCalendar sends the displayed date range in the start (inclusive) and end (exclusive) parameters, using the
@@ -132,8 +136,8 @@
       #set ($discard = $bindings.put('rangeStart', $rangeStart))
     #end
   #end
-  #set ($whereSQL = "$!request.wheresql")
-  #set ($hqlStatement = "$fromClause $!{request.fromsql} where $whereClause $whereSQL")
+  #set ($whereSQL = "$!eventsQuery.wheresql")
+  #set ($hqlStatement = "$fromClause $!eventsQuery.fromsql where $whereClause $whereSQL")
   ## Keep the order requested by the caller, if any.
   #if (!$whereSQL.toLowerCase().matches('(?s).*\border\s+by\b.*'))
     #set ($hqlStatement = "$hqlStatement order by $orderBy")
@@ -193,11 +197,11 @@
         ## Display the description as plain text. It is expected to be the content of a textarea field, so it has
         ## to be be processed. The $doc.display() method returns the content wrapped in {{html}} macro, which
         ## doesn't help in a wiki="false" environment.
-        #getField($extraFields[0].trim() false)
+        #getField($extraFields[0].trim() false $eventsQuery)
         #set ($currentResult.description = $result)
-        #getField($extraFields[1].trim() true)
+        #getField($extraFields[1].trim() true $eventsQuery)
         #set ($currentResult.location = $result)
-        #getField($extraFields[2].trim() true)
+        #getField($extraFields[2].trim() true $eventsQuery)
         #set ($currentResult.status = $result)
       #end
       #if ($end)
@@ -220,6 +224,23 @@
     #set ($discard = $response.setHeader('X-Calendar-Truncated', "$maxEvents"))
   #end
   #jsonResponse($jsonResult)
+#end
+
+## This page is also included by Calendar.Macro, only for the macros above.
+#if ($doc.fullName == 'Calendar.JSONService' &amp;&amp; $xcontext.action == 'get' &amp;&amp;
+    $services.csrf.isTokenValid($request.form_token))
+  #set ($eventsQuery = {})
+  #foreach ($parameterName in ['classname', 'startfield', 'endfield', 'durationfield', 'extraFields', 'fromsql',
+      'wheresql'])
+    #set ($discard = $eventsQuery.put($parameterName, "$!request.getParameter($parameterName)"))
+  #end
+  ## Custom HQL fragments are supported only for the users having script right.
+  #if (($eventsQuery.fromsql != '' || $eventsQuery.wheresql != '') &amp;&amp;
+      !$services.security.authorization.hasAccess('script', $xcontext.userReference, $doc.documentReference))
+    #set ($discard = $response.setStatus(403))
+  #else
+    #calendarEventsResponse($eventsQuery)
+  #end
 #end
 {{/velocity}}</content>
 </xwikidoc>
