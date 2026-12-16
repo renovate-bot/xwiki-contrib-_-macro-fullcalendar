@@ -558,6 +558,33 @@ require(['fullcalendar-setup'], function() {
       });
     }
 
+    var SAFE_CLASS = /^[\w-]+$/;
+    var SAFE_COLOR = /^[\w\s#%.,()\/+-]+$/;
+    function isSafeURL(url) {
+      try {
+        return ['http:', 'https:'].includes(new URL(url, window.location.href).protocol);
+      } catch (e) {
+        return false;
+      }
+    }
+    function sanitizeEvent(event) {
+      if (event.url != null &amp;&amp; !isSafeURL(event.url)) {
+        delete event.url;
+      }
+      if (event.className != null) {
+        event.className = [].concat(event.className)
+          .filter(function(c) { return typeof c === 'string'; })
+          .join(' ').split(/\s+/)
+          .filter(function(c) { return SAFE_CLASS.test(c); });
+      }
+      ['color', 'backgroundColor', 'borderColor', 'textColor'].forEach(function(p) {
+        if (event[p] != null &amp;&amp; !(typeof event[p] === 'string' &amp;&amp; SAFE_COLOR.test(event[p]))) {
+          delete event[p];
+        }
+      });
+      return event;
+    }
+
     // The JSON service returns the events by pages. The URL of the next page, if any, is given in the Link response
     // header (RFC 8288), with rel="next".
     function getNextPageURL(xhr) {
@@ -725,6 +752,7 @@ require(['fullcalendar-setup'], function() {
           element.attr('title', tooltip);
           document.fire("xwiki:fullcalendar:${escapetool.javascript($containerId)}:eventrendering", { eventObj: event, eventElement: element });
         },
+        eventDataTransform: sanitizeEvent,
         loading: function( isLoading) {
           if (isLoading) {
             if (typeof progressNotification === 'undefined') {
