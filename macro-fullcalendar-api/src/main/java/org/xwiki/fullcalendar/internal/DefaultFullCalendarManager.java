@@ -38,6 +38,7 @@ import org.xwiki.fullcalendar.internal.util.DateProcessor;
 import org.xwiki.fullcalendar.internal.util.EventProcessor;
 import org.xwiki.fullcalendar.internal.util.RecurrenceProcessor;
 import org.xwiki.fullcalendar.model.CalendarEvent;
+import org.xwiki.url.URLConfiguration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -69,6 +70,9 @@ public class DefaultFullCalendarManager implements FullCalendarManager
     @Inject
     private Logger logger;
 
+    @Inject
+    private URLConfiguration urlConfiguration;
+
     @Override
     public String iCalToJSON(String iCalStringURL) throws Exception
     {
@@ -79,7 +83,9 @@ public class DefaultFullCalendarManager implements FullCalendarManager
     public String getICalEvents(URL iCalURL, java.util.Date intervalStart, java.util.Date intervalEnd, boolean collapse)
         throws Exception
     {
-        CalendarReader calendarReader = new CalendarReader(iCalURL);
+        List<String> trustedDomains =
+            urlConfiguration.isTrustedDomainsEnabled() ? urlConfiguration.getTrustedDomains() : List.of();
+        CalendarReader calendarReader = new CalendarReader(iCalURL, trustedDomains);
         ArrayList<CalendarEvent> calendarEventsJSON =
             getCalendarEvents(intervalStart, intervalEnd, collapse, calendarReader);
         return MAPPER.writeValueAsString(calendarEventsJSON);
